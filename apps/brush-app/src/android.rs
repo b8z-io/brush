@@ -1,18 +1,63 @@
 use std::os::raw::c_void;
 use std::sync::Arc;
 
+use winit::platform::android::activity::AndroidApp;
+
 use crate::ui::app::App;
+
+/// Name of the hand-off file in the app's files dir (`Context.getFilesDir()`).
+///
+/// A launcher activity (Splat Studio's library or recorder) can write Brush CLI
+/// arguments to it, one per line, before starting this activity, e.g.
+///
+/// ```text
+/// /storage/emulated/0/Android/data/<pkg>/files/captures/capture_20261220_060436
+/// --total-train-iters
+/// 3000
+/// --export-path
+/// /storage/emulated/0/Android/data/<pkg>/files/splats/capture_20261220_060436
+/// ```
+///
+/// The file is read once at startup and then removed, so the same arguments that
+/// work for `brush <path> ...` on desktop work on Android. One argument per line
+/// keeps paths with spaces intact.
+const LAUNCH_ARGS_FILE: &str = "brush_args.txt";
+
+fn take_launch_args(app: &AndroidApp) -> Option<brush_cli::Cli> {
+    use clap::Parser;
+
+    let path = app.internal_data_path()?.join(LAUNCH_ARGS_FILE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+
+    let args =
+        std::iter::once("brush").chain(text.lines().map(str::trim).filter(|line| !line.is_empty()));
+    match brush_cli::Cli::try_parse_from(args) {
+        Ok(cli) => {
+            log::info!(
+                "Launch args from {LAUNCH_ARGS_FILE}: source {:?}",
+                cli.source
+            );
+            Some(cli)
+        }
+        Err(err) => {
+            log::error!("Ignoring {LAUNCH_ARGS_FILE}: {err}");
+            None
+        }
+    }
+}
 
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
-pub extern "system" fn JNI_OnLoad(vm: jni::JavaVM, _: *mut c_void) -> jni::sys::jint {
-    let vm_ref = Arc::new(vm);
+pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> jni::sys::jint {
+    // SAFETY: the JVM passes a valid JavaVM pointer to JNI_OnLoad.
+    let vm_ref = Arc::new(unsafe { jni::JavaVM::from_raw(vm) });
     rrfd::android::jni_initialize(vm_ref);
     jni::sys::JNI_VERSION_1_6
 }
 
 #[unsafe(no_mangle)]
-fn android_main(app: winit::platform::android::activity::AndroidApp) {
+fn android_main(app: AndroidApp) {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -21,6 +66,10 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
             android_logger::init_once(
                 android_logger::Config::default().with_max_level(log::LevelFilter::Info),
             );
+
+            let init_process =
+                take_launch_args(&app).and_then(|cli| brush_cli::build_process(&cli));
+
             brush_process::burn_init_setup().await;
 
             eframe::run_native(
@@ -31,7 +80,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
                     android_app: Some(app),
                     ..Default::default()
                 },
-                Box::new(|cc| Ok(Box::new(App::new(cc, None)))),
+                Box::new(move |cc| Ok(Box::new(App::new(cc, init_process)))),
             )
             .unwrap();
         });

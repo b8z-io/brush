@@ -1,5 +1,7 @@
 # Brush
 
+> **b8z-io fork:** adds [Splat Studio](apps/splat-studio/README.md), an Android app that records with ARCore, trains on the phone with Brush and explores the result. Everything else is upstream Brush.
+
 <video src=https://github.com/user-attachments/assets/5756967a-846c-44cf-bde9-3ca4c86f1a4d>A video showing various Brush features and scenes</video>
 
 <p align="center">

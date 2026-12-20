@@ -1,0 +1,83 @@
+# Splat Studio (b8z-io fork): Brush's Rust core for arm64 Android + the Studio app around it.
+# Produces app-release.apk as a workflow artifact; tags studio-v* also attach it to a release.
+name: Splat Studio APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    tags: ["studio-v*"]
+    paths:
+      - "apps/splat-studio/**"
+      - "apps/brush-app/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/splat-studio.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      NDK_VERSION: "25.2.9519653"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "splat-studio-android"
+
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Brush core (arm64-v8a, release)
+        working-directory: apps/brush-app
+        run: cargo ndk -t arm64-v8a -P 26 -o ../splat-studio/app/src/main/jniLibs build --release -p brush-app
+
+      - name: Unit tests
+        working-directory: apps/splat-studio
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Build APK
+        working-directory: apps/splat-studio
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/studio-v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_PATH }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: splat-studio-apk
+          path: apps/splat-studio/app/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/studio-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/splat-studio/app/build/outputs/apk/release/*.apk

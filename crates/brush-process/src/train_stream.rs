@@ -449,7 +449,7 @@ pub(crate) async fn train_stream(
                     iter,
                     &device
                         .measure_memory()
-                        .map_or_default(|report| report.usage),
+                        .map_or(Default::default(), |report| report.usage),
                 )?;
             }
 

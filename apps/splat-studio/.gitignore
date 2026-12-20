@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+local.properties
+# Built by cargo-ndk (see README.md); never committed.
+app/src/main/jniLibs/
+*.apk
