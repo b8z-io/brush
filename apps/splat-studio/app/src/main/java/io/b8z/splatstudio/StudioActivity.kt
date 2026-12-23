@@ -68,8 +68,11 @@ class StudioActivity : Activity() {
         actions.addView(pill("● Record", filled = true) { startActivity(Intent(this, RecordActivity::class.java)) }, weight())
         actions.addView(pill("Import") { pickImport() }, weight())
         actions.addView(pill("Brush") { BrushLauncher.open(this) }, weight())
-        actions.addView(pill("Settings") { Actions.showSettings(this) }, weight())
         root.addView(actions)
+        val actions2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+        actions2.addView(pill("Stage (projector)") { startActivity(Intent(this, StageActivity::class.java)) }, weight())
+        actions2.addView(pill("Settings") { Actions.showSettings(this) }, weight())
+        root.addView(actions2)
 
         bannerText = text("", 14f, Color.WHITE)
         banner = LinearLayout(this).apply {
