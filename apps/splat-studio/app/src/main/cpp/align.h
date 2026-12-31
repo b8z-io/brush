@@ -54,6 +54,12 @@ struct Result {
     Lens lens;
     Check before, after;
     double movedM = 0, turnedDeg = 0;
+    // Multiply photo i's red, green and blue by light[i] and the same thing has the same colour
+    // in every photo, as far as brightness and tint can do that. Empty when it did not help.
+    std::vector<std::array<double, 3>> light;
+    // Typical difference in colour between photos of one detail, on details not used to work
+    // the light out: 0.1 is about 10 %.
+    double colourBefore = 0, colourAfter = 0;
 };
 
 class Aligner {

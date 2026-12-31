@@ -72,7 +72,9 @@ jobs:
 
       - name: Unit tests of reading captures
         if: matrix.abi == 'x86_64'
-        run: cargo test -p brush-serde --lib non_finite
+        run: |
+          cargo test -p brush-serde --lib non_finite
+          cargo test -p brush-dataset --lib
 
       - name: Lining up a made-up room
         if: matrix.abi == 'x86_64'

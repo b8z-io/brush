@@ -17,6 +17,7 @@ pub struct LoadImage {
     alpha_mode: AlphaMode,
     invert_mask: bool,
     scale: f32,
+    light: [f32; 3],
 }
 
 impl PartialEq for LoadImage {
@@ -26,6 +27,7 @@ impl PartialEq for LoadImage {
             && self.invert_mask == other.invert_mask
             && self.max_resolution == other.max_resolution
             && self.scale == other.scale
+            && self.light == other.light
     }
 }
 
@@ -54,6 +56,7 @@ impl LoadImage {
             alpha_mode,
             invert_mask,
             scale: 1.0,
+            light: [1.0; 3],
         }
     }
 
@@ -65,6 +68,9 @@ impl LoadImage {
             .read_to_end(&mut img_bytes)
             .await?;
         let mut img = decode_with_cap(&img_bytes, &self.path, self.max_resolution)?;
+        if self.light != [1.0; 3] {
+            img = apply_light(img, self.light);
+        }
 
         // Copy over mask.
         if let Some(mask_path) = &self.mask_path {
@@ -166,6 +172,13 @@ impl LoadImage {
         self
     }
 
+    /// Multiply red, green and blue by these when loading: evens out photos of one scene
+    /// taken in changing light.
+    pub fn with_light(mut self, light: [f32; 3]) -> Self {
+        self.light = light;
+        self
+    }
+
     pub fn with_max_resolution(mut self, max_resolution: u32) -> Self {
         self.max_resolution = max_resolution;
         self
@@ -181,6 +194,28 @@ impl LoadImage {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+}
+
+fn apply_light(img: DynamicImage, light: [f32; 3]) -> DynamicImage {
+    let tables = light.map(|gain| {
+        let table: [u8; 256] =
+            std::array::from_fn(|v| (v as f32 * gain).round().clamp(0.0, 255.0) as u8);
+        table
+    });
+    let apply = |pixel: &mut [u8]| {
+        for (value, table) in pixel.iter_mut().zip(&tables) {
+            *value = table[*value as usize];
+        }
+    };
+    if img.color().has_alpha() {
+        let mut img = img.into_rgba8();
+        img.pixels_mut().for_each(|p| apply(&mut p.0));
+        img.into()
+    } else {
+        let mut img = img.into_rgb8();
+        img.pixels_mut().for_each(|p| apply(&mut p.0));
+        img.into()
     }
 }
 
@@ -227,7 +262,7 @@ fn decode_jpeg_scaled(bytes: &[u8], max_resolution: u32) -> Option<DynamicImage>
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use super::LoadImage;
+    use super::{LoadImage, apply_light};
     use brush_vfs::BrushVfs;
     use image::{DynamicImage, GrayImage, Rgb, RgbImage, RgbaImage};
     use std::sync::Arc;
@@ -253,6 +288,24 @@ mod tests {
         .await
         .expect("load image")
         .into_rgba8()
+    }
+
+    #[test]
+    fn light_scales_colours_and_leaves_alpha() {
+        let light = [0.5, 1.0, 2.0];
+        let rgb = RgbImage::from_pixel(1, 1, Rgb([100, 100, 200]));
+        assert_eq!(
+            apply_light(rgb.into(), light).into_rgb8().get_pixel(0, 0).0,
+            [50, 100, 255]
+        );
+        let rgba = RgbaImage::from_pixel(1, 1, image::Rgba([100, 100, 100, 40]));
+        assert_eq!(
+            apply_light(rgba.into(), light)
+                .into_rgba8()
+                .get_pixel(0, 0)
+                .0,
+            [50, 100, 200, 40]
+        );
     }
 
     #[tokio::test]

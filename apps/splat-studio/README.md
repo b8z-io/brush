@@ -6,7 +6,7 @@ This lives in the b8z-io fork of [Brush](https://github.com/ArthurBrussee/brush)
 
 ## Using it
 
-1. **Record**: walk slowly around the subject, keep it in view and overlap a lot. Green dots show what has been seen; the blue line is your path.
+1. **Record**: move sideways and slowly, overlap a lot, and finish where you began. **Tips** on the record screen says how to scan a room. Green dots show what has been seen; the blue line is your path.
 2. **Train**: pick a preset. Brush opens and trains, showing the splat as it grows.
    - *Quick look*: 3k steps at 720 px. Checks whether the capture worked.
    - *Standard*: 8k steps at 1080 px.
@@ -33,6 +33,7 @@ Everything lives in `Android/data/io.b8z.splatstudio/files/` (reachable over USB
 
 - `StudioActivity`: library (home), import, settings.
 - `RecordActivity` + `CaptureSession`: the ARCore recorder from splat-recorder.
+- `Align.kt` + `src/main/cpp/align.cpp`: before the first training, lines the photos up with each other, because ARCore drifts by a few degrees over a minute, and evens out their brightness and tint. It checks itself on pairs of photos it was not shown, and keeps the recorded positions if it cannot beat them. The zip is never changed. `align_test.cpp` tests it in a made-up room.
 - `BrushActivity`: upstream Brush's `com.splats.app.MainActivity`, compiled in unchanged from `apps/brush-app/app/src/main/java`, running in its own `:brush` process.
 - **Hand-off**: `BrushLauncher` writes Brush CLI arguments, one per line, to `files/brush_args.txt` and starts `BrushActivity`. `apps/brush-app/src/android.rs` reads them once at startup and runs `brush_cli::build_process`, exactly like `brush <path> --total-train-iters ...` on desktop. Any Brush flag works, and the presets are in `Brush.kt`.
 - winit allows one event loop per process, so Brush always gets a fresh process. The launcher stops any old one first, and `BrushActivity` ends its process when it closes.

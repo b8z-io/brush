@@ -69,9 +69,26 @@ Pose truth(int i) {
 }
 
 // light: brightness and warmth swing from photo to photo.
+double brightness(int i, bool light) { return light ? .75 + .3 * std::sin(i * .37) : .9; }
+double warmth(int i, bool light) { return light ? .12 * std::sin(i * .21) : 0; }
+
+// How far apart the photos' brightness and tint are, with and without the correction: the
+// spread of the logarithm, over photos and channels.
+double lightSpread(bool light, const std::vector<std::array<double, 3>> &fix) {
+    double worst = 0;
+    for (int q = 0; q < 3; q++) {
+        std::vector<double> v;
+        for (int i = 0; i < N; i++)
+            v.push_back(std::log(brightness(i, light) * (1 + (1 - q) * warmth(i, light)) * (fix.empty() ? 1 : fix[i][q])));
+        std::sort(v.begin(), v.end());
+        worst = std::max(worst, v[N * 95 / 100] - v[N * 5 / 100]);
+    }
+    return worst;
+}
+
 std::vector<uint32_t> photo(int i, bool light) {
     const Pose c = truth(i);
-    const double gain = light ? .75 + .3 * std::sin(i * .37) : .9, warm = light ? .12 * std::sin(i * .21) : 0;
+    const double gain = brightness(i, light), warm = warmth(i, light);
     std::vector<uint32_t> out(W * H);
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
@@ -174,6 +191,9 @@ bool run(const char *name, double drift, bool light, bool unrelated) {
     if (unrelated) ok = !r.improved && b.worstDeg == a.worstDeg;
     else if (drift == 0) ok = b.worstDeg < .1 && b.worstM < .01;
     else ok = r.improved && b.medianDeg < .1 && b.worstDeg < .3 && b.medianM < .01 && b.worstM < .02 && r.points.size() > 1000;
+    const double lightBefore = lightSpread(light, {}), lightAfter = lightSpread(light, r.light);
+    ok &= light ? lightBefore > .5 && lightAfter < .1 : lightAfter < .03;
+    printf("     light %.3f -> %.3f; one detail between photos %.3f -> %.3f\n", lightBefore, lightAfter, r.colourBefore, r.colourAfter);
     printf("%s %-22s median %.2f deg %.3f m, worst %.2f deg %.3f m -> median %.2f deg %.3f m, worst %.2f deg %.3f m (%d pairs held back, %.0f%% -> %.0f%% close, %zu points)\n",
            ok ? "ok  " : "FAIL", name, a.medianDeg, a.medianM, a.worstDeg, a.worstM, b.medianDeg, b.medianM, b.worstDeg, b.worstM,
            r.before.pairs, 100 * r.before.within, 100 * r.after.within, r.points.size());

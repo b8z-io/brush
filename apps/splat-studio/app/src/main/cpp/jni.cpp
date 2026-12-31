@@ -45,18 +45,21 @@ extern "C" JNIEXPORT void JNICALL Java_io_b8z_splatstudio_Align_set(
     env->ReleaseIntArrayElements(argb, pixels, JNI_ABORT);
 }
 
-// improved, pairs held back, share close before and after, metres and degrees moved, number of
-// photos; then twelve numbers for each photo; then x y z rgb for each point.
+// improved, pairs held back, share close before and after, metres and degrees moved, whether the
+// light was matched, difference in colour before and after; then for each photo its pose (twelve
+// numbers), then for each photo its light (three); then x y z rgb for each point.
 extern "C" JNIEXPORT jdoubleArray JNICALL Java_io_b8z_splatstudio_Align_solve(JNIEnv *env, jobject, jlong handle) {
     try {
         const align::Result r = reinterpret_cast<align::Aligner *>(handle)->solve();
         std::vector<double> out{double(r.improved), double(r.before.pairs), r.before.within, r.after.within,
-                                r.movedM, r.turnedDeg, double(r.poses.size())};
+                                r.movedM, r.turnedDeg, double(!r.light.empty()), r.colourBefore, r.colourAfter};
         for (const auto &p : r.poses)
             for (int k = 0; k < 3; k++) {
                 out.insert(out.end(), p.R.m[k], p.R.m[k] + 3);
                 out.push_back(p.p[k]);
             }
+        for (size_t i = 0; i < r.poses.size(); i++)
+            for (int k = 0; k < 3; k++) out.push_back(r.light.empty() ? 1 : r.light[i][k]);
         for (const auto &p : r.points) out.insert(out.end(), {p.at.x, p.at.y, p.at.z, double(p.rgb)});
         jdoubleArray a = env->NewDoubleArray(jsize(out.size()));
         if (a) env->SetDoubleArrayRegion(a, 0, jsize(out.size()), out.data());

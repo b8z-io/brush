@@ -215,6 +215,7 @@ struct Aligner::Impl {
     Check check(const std::vector<Pair> &pairs) const;
     void buildPoints(const std::vector<Pair> &pairs, std::vector<Sighting> &seen, std::vector<Vec> &X) const;
     void adjust(const std::vector<Sighting> &seen, std::vector<Vec> &X, bool fitLens);
+    void matchLight(const std::vector<Sighting> &seen, size_t points, Result &out) const;
 };
 
 // Corners at four sizes, spread over the photo, each with a 256-bit description. The
@@ -291,7 +292,13 @@ std::vector<Detail> Aligner::Impl::find(const uint32_t *argb, const Pose &pose) 
             Detail k;
             k.x = float((c.x + dx + .5) * sx - .5);
             k.y = float((c.y + dy + .5) * sy - .5);
-            k.rgb = argb[std::clamp(int(std::lround(k.y)), 0, h - 1) * w + std::clamp(int(std::lround(k.x)), 0, w - 1)] & 0xffffff;
+            int sum[3] = {};
+            for (int j = -3; j <= 3; j++)
+                for (int i = -3; i <= 3; i++) {
+                    const uint32_t v = argb[std::clamp(int(std::lround(k.y)) + j, 0, h - 1) * w + std::clamp(int(std::lround(k.x)) + i, 0, w - 1)];
+                    for (int q = 0; q < 3; q++) sum[q] += v >> (16 - 8 * q) & 255;
+                }
+            k.rgb = uint32_t(sum[0] / 49) << 16 | uint32_t(sum[1] / 49) << 8 | uint32_t(sum[2] / 49);
             // Which way is up in the photo at this place.
             const Vec r = ray(k.x, k.y), up = turnBack(pose.R, {0, 0, 1});
             double ux = up.x + up.z * r.x, uy = -(up.y + up.z * r.y);
@@ -835,6 +842,76 @@ void Aligner::Impl::adjust(const std::vector<Sighting> &seen, std::vector<Vec> &
     }
 }
 
+// Each detail has one colour and each photo one gain per channel; the two are worked out in
+// turn, trusting outliers (reflections, wrong matches, a lamp's own spot) less and less.
+void Aligner::Impl::matchLight(const std::vector<Sighting> &seen, size_t points, Result &out) const {
+    const int n = int(poses.size());
+    const auto held = [](int point) { return point % kHoldOneIn == 0; };
+    struct Sample {
+        int photo, point;
+        double v;
+    };
+    std::vector<std::array<double, 3>> gain(n, {0, 0, 0});
+    std::vector<double> before, after;
+    for (int q = 0; q < 3; q++) {
+        std::vector<Sample> samples;
+        for (const auto &s : seen) {
+            const int c = s.rgb >> (16 - 8 * q) & 255;
+            if (c > 12 && c < 243) samples.push_back({s.photo, s.point, std::log(double(c))});
+        }
+        std::vector<double> g(n), colour(points), sum, weight;
+        const auto colours = [&](double soft) {
+            sum.assign(points, 0);
+            weight.assign(points, 0);
+            for (const auto &s : samples) {
+                const double e = s.v - g[s.photo] - colour[s.point], k = soft ? 1 / (1 + e * e / (soft * soft)) : 1;
+                sum[s.point] += k * (s.v - g[s.photo]);
+                weight[s.point] += k;
+            }
+            for (size_t p = 0; p < points; p++) colour[p] = weight[p] > 0 ? sum[p] / weight[p] : 0;
+        };
+        const auto spread = [&](std::vector<double> &to) {
+            colours(0);
+            colours(.1);
+            colours(.1);
+            for (const auto &s : samples)
+                if (held(s.point)) to.push_back(std::fabs(s.v - g[s.photo] - colour[s.point]));
+        };
+        spread(before);
+        std::fill(colour.begin(), colour.end(), 0);
+        colours(0);
+        for (int round = 0; round < 60; round++) {
+            const double soft = round < 20 ? .4 : .15;
+            sum.assign(n, 0);
+            weight.assign(n, 0);
+            for (const auto &s : samples) {
+                if (held(s.point)) continue;
+                const double e = s.v - colour[s.point], r = e - g[s.photo], k = 1 / (1 + r * r / (soft * soft));
+                sum[s.photo] += k * e;
+                weight[s.photo] += k;
+            }
+            // A photo with little to go by stays near where it was recorded.
+            for (int i = 0; i < n; i++) g[i] = sum[i] / (weight[i] + 3);
+            auto order = g;
+            std::nth_element(order.begin(), order.begin() + n / 2, order.end());
+            const double middle = order[n / 2];
+            for (double &v : g) v -= middle;
+            colours(soft);
+        }
+        for (double &v : g) v = std::clamp(v, -.7, .7);
+        spread(after);
+        for (int i = 0; i < n; i++) gain[i][q] = std::exp(-g[i]);
+    }
+    const auto median = [](std::vector<double> &v) {
+        if (v.empty()) return 0.;
+        std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+        return v[v.size() / 2];
+    };
+    out.colourBefore = median(before);
+    out.colourAfter = median(after);
+    if (out.colourAfter < .9 * out.colourBefore) out.light = std::move(gain);
+}
+
 Aligner::Aligner(int photos, int width, int height, Lens lens, int threads) : d(new Impl) {
     d->details.resize(photos);
     d->arcore.resize(photos);
@@ -882,6 +959,18 @@ Result Aligner::solve(bool fitLens) {
     if (X.size() < 100) return out;
     d->adjust(seen, X, fitLens);
     out.after = d->check(pairs);
+
+    // Sightings that the solved positions agree with; the rest may be of something else.
+    std::vector<Sighting> good;
+    std::vector<int> agree(X.size());
+    for (const auto &q : seen) {
+        double uv[2];
+        if (d->project(d->poses[q.photo], X[q.point], uv) && std::hypot(uv[0] - q.x, uv[1] - q.y) < 2) {
+            good.push_back(q);
+            agree[q.point]++;
+        }
+    }
+    d->matchLight(good, X.size(), out);
     // Only a clear gain on pairs the solver never saw replaces ARCore's positions.
     if (!(out.after.within > out.before.within + .02 && out.after.medianPx < out.before.medianPx)) return out;
 
@@ -897,16 +986,16 @@ Result Aligner::solve(bool fitLens) {
         out.turnedDeg = std::max(out.turnedDeg, length(rotationVector(times(d->poses[i].R, transposed(d->arcore[i].R)))) / kDeg);
     }
     // Points that three photos or more agree on.
-    std::vector<int> agree(X.size()), one(X.size(), -1);
-    for (size_t i = 0; i < seen.size(); i++) {
-        double uv[2];
-        if (d->project(d->poses[seen[i].photo], X[seen[i].point], uv) && std::hypot(uv[0] - seen[i].x, uv[1] - seen[i].y) < 2) {
-            agree[seen[i].point]++;
-            one[seen[i].point] = int(i);
+    for (const auto &q : good) {
+        if (agree[q.point] < 3) continue;
+        agree[q.point] = 0; // once each
+        uint32_t rgb = 0;
+        for (int k = 0; k < 3; k++) {
+            const double c = (q.rgb >> (16 - 8 * k) & 255) * (out.light.empty() ? 1 : out.light[q.photo][k]);
+            rgb = rgb << 8 | uint32_t(std::clamp(c, 0., 255.));
         }
+        out.points.push_back({X[q.point], rgb});
     }
-    for (size_t p = 0; p < X.size(); p++)
-        if (agree[p] >= 3) out.points.push_back({X[p], seen[one[p]].rgb});
     return out;
 }
 

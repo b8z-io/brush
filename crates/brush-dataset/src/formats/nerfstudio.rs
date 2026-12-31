@@ -98,6 +98,7 @@ struct FrameData {
     p2: Option<f64>,
 
     transform_matrix: Vec<Vec<f32>>,
+    light: Option<[f32; 3]>,
     file_path: String,
 }
 
@@ -193,6 +194,13 @@ async fn read_transforms_file(
             load_args.alpha_mode,
             load_args.invert_masks,
         );
+        // Written by Splat Studio: what to multiply this photo's colours by to match the others.
+        let image = match frame.light {
+            Some(light) if light.iter().all(|v| v.is_finite() && *v > 0.0) => {
+                image.with_light(light)
+            }
+            _ => image,
+        };
 
         let w = frame.w.or(scene.w);
         let h = frame.h.or(scene.h);

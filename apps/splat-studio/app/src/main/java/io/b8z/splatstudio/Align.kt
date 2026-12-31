@@ -15,16 +15,19 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Corrects the camera positions of a scan before it is trained. ARCore's drift by a few degrees
- * over a minute, which trains into a blur; cpp/align.cpp lines the photos up with each other.
+ * over a minute, which trains into a blur; cpp/align.cpp lines the photos up with each other. It
+ * also works out how bright and how warm each photo is next to the others.
  *
  * It changes the capture's folder only: transforms.json gets the new positions (the recorded ones
- * stay in `arcore_matrix`) and names a new point file. The zip keeps the scan as it was recorded.
+ * stay in `arcore_matrix`), `light` for each photo, which Brush multiplies its colours by, and a
+ * new point file. The photos stay as they are, and the zip keeps the whole scan as recorded.
  */
 object Align {
     /** Goes up when a scan that was done before deserves another go. */
     private const val VERSION = 1
     private const val WIDTH = 960
     private const val MAX_M = 8.0
+    private const val HEADER = 9 // numbers before the poses in what solve() returns
 
     private external fun create(photos: Int, w: Int, h: Int, fx: Double, fy: Double, cx: Double, cy: Double, threads: Int): Long
     private external fun set(handle: Long, i: Int, argb: IntArray, pose: DoubleArray, seconds: Double)
@@ -45,29 +48,37 @@ object Align {
 
         val out = solve(dir, t, frames, recorded, progress)
         val improved = out[0] == 1.0
+        val lit = out[6] == 1.0
+        val lightAt = HEADER + frames.size * 12
         info.put("aligned", JSONObject().apply {
             put("version", VERSION)
             put("improved", improved)
             put("pairs_checked", out[1].toInt())
             put("close_before", out[2]); put("close_after", out[3])
             put("moved_m", out[4]); put("turned_deg", out[5])
+            put("light_matched", lit)
+            put("colour_before", out[7]); put("colour_after", out[8])
         })
         if (improved) {
-            val poses = List(frames.size) { i -> out.copyOfRange(7 + i * 12, 19 + i * 12) }
+            val poses = List(frames.size) { i -> out.copyOfRange(HEADER + i * 12, HEADER + 12 + i * 12) }
             progress("Moving the points\u2026")
             // Brush starts from init.ply when there is one, whatever transforms.json names.
-            writePoints(File(dir, "init.ply"), File(dir, "points.ply"), recorded, poses, out, 7 + frames.size * 12)
+            writePoints(File(dir, "init.ply"), File(dir, "points.ply"), recorded, poses, out, lightAt + frames.size * 3)
             frames.forEachIndexed { i, f ->
                 f.put("arcore_matrix", rows(recorded[i]))
                 f.put("transform_matrix", rows(poses[i]))
             }
             t.put("ply_file_path", "init.ply")
         }
+        if (lit) frames.forEachIndexed { i, f ->
+            f.put("light", JSONArray().apply { for (k in 0 until 3) put(out[lightAt + i * 3 + k]) })
+        }
         val tmp = File(dir, "transforms.json.tmp")
         tmp.writeText(t.toString(1))
         if (!tmp.renameTo(file)) throw IOException("could not save the new positions")
-        return if (improved) "Photos lined up: matching details that agree went from ${percent(out[2])} to ${percent(out[3])}."
-        else "The photos could not be lined up any better than recorded."
+        val light = if (lit) " Their light was evened out too." else ""
+        return if (improved) "Photos lined up: matching details that agree went from ${percent(out[2])} to ${percent(out[3])}.$light"
+        else "The photos could not be lined up any better than recorded.$light"
     }
 
     private fun percent(share: Double) = "${Math.round(share * 100)} %"
