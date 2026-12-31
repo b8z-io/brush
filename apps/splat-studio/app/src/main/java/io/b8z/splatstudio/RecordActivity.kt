@@ -27,6 +27,7 @@ import com.google.ar.core.Session
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.CameraNotAvailableException
+import com.google.ar.core.exceptions.FatalException
 import com.google.ar.core.exceptions.UnavailableException
 import org.json.JSONObject
 import java.io.File
@@ -126,6 +127,9 @@ class RecordActivity : Activity(), GLSurfaceView.Renderer {
                 session = Session(this).also { configure(it) }
             } catch (e: UnavailableException) {
                 status.text = "ARCore unavailable: ${e.javaClass.simpleName}\n${e.message}"
+                return
+            } catch (e: FatalException) { // no Play Store to install it from
+                status.text = "Recording needs Google Play Services for AR, which could not be installed: ${e.message}"
                 return
             }
         }
