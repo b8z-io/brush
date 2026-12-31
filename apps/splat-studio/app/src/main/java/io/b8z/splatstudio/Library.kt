@@ -15,12 +15,18 @@ import java.util.zip.ZipFile
  *   splats/<name>_<preset>/   Brush exports while training on the phone (<name>_<iter>.ply)
  *   splats/<name>_<preset>.json  which capture and settings a training run came from
  *   imported/                 splats and capture zips brought in from other apps
+ *   rooms/                    rooms measured for Recurve (RoomActivity)
  */
 object Library {
     fun root(ctx: Context): File = ctx.getExternalFilesDir(null) ?: ctx.filesDir
     fun capturesDir(ctx: Context) = File(root(ctx), "captures").apply { mkdirs() }
     fun splatsDir(ctx: Context) = File(root(ctx), "splats").apply { mkdirs() }
     fun importedDir(ctx: Context) = File(root(ctx), "imported").apply { mkdirs() }
+
+    fun roomsDir(ctx: Context) = File(root(ctx), "rooms").apply { mkdirs() }
+
+    fun rooms(ctx: Context): List<File> =
+        roomsDir(ctx).listFiles { f -> f.isFile && f.extension.equals("json", true) }.orEmpty().sortedByDescending { it.lastModified() }
 
     data class Capture(
         val name: String,

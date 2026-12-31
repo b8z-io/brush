@@ -40,6 +40,14 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
+        <!-- Measures a room for Recurve. -->
+        <activity
+            android:name=".RoomActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:screenOrientation="portrait" />
+
         <!-- Remote for Stage, the projector playback app. -->
         <activity
             android:name=".StageActivity"

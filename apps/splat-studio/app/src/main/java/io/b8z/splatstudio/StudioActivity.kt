@@ -73,6 +73,8 @@ class StudioActivity : Activity() {
         actions2.addView(pill("Stage (projector)") { startActivity(Intent(this, StageActivity::class.java)) }, weight())
         actions2.addView(pill("Settings") { Actions.showSettings(this) }, weight())
         root.addView(actions2)
+        root.addView(pill("Measure a room for Recurve") { startActivity(Intent(this, RoomActivity::class.java)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(6), dp(3), 0) })
 
         bannerText = text("", 14f, Color.WHITE)
         banner = LinearLayout(this).apply {
@@ -120,9 +122,10 @@ class StudioActivity : Activity() {
 
         val splats = Library.splats(this)
         val captures = Library.captures(this)
+        val rooms = Library.rooms(this)
         list.removeAllViews()
 
-        if (splats.isEmpty() && captures.isEmpty()) {
+        if (splats.isEmpty() && captures.isEmpty() && rooms.isEmpty()) {
             list.addView(text(
                 "Nothing here yet.\n\nTap Record and go slowly round a room or an object, stepping " +
                     "sideways rather than turning on the spot. Tips on the recording screen says how " +
@@ -156,6 +159,17 @@ class StudioActivity : Activity() {
                 }.joinToString("  ·  ")
                 list.addView(row(c.name, sub, c.thumbnail, "Train",
                     onMain = { Actions.chooseTraining(this, c) }, onTap = { captureMenu(c) }))
+            }
+        }
+        if (rooms.isNotEmpty()) {
+            list.addView(section("Rooms  ${rooms.size}"))
+            for (r in rooms) {
+                val share = { Actions.share(this, r) }
+                list.addView(row(r.nameWithoutExtension, "for Recurve  ·  ${dateFmt.format(Date(r.lastModified()))}", null, "Share", onMain = share, onTap = {
+                    menu(r.nameWithoutExtension, listOf("Share" to share, "Delete" to {
+                        Actions.confirm(this, "Delete ${r.nameWithoutExtension}? This cannot be undone.", "Delete") { r.delete(); refresh() }
+                    }))
+                }))
             }
         }
         list.addView(text("Files: Android/data/$packageName/files", 12f, dim).apply { setPadding(0, dp(24), 0, 0) })

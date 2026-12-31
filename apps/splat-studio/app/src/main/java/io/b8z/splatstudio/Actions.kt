@@ -61,6 +61,7 @@ object Actions {
         val uri = FileProvider.getUriForFile(a, "${a.packageName}.files", f)
         val type = when (f.extension.lowercase()) {
             "zip" -> "application/zip"
+            "json" -> "application/json"
             else -> "application/octet-stream"
         }
         val i = Intent(Intent.ACTION_SEND).apply {

@@ -6,6 +6,8 @@ This lives in the b8z-io fork of [Brush](https://github.com/ArthurBrussee/brush)
 
 ## Using it
 
+- **Measure a room for Recurve**: aim at each corner of the ceiling, and at the speakers, from two places. The phone works out where the lines cross and saves a room file that [Recurve](https://github.com/b8z-io/recurve) opens. It needs no splat, and bare walls are no trouble. `RoomActivity` + `src/main/cpp/room.cpp`, tested by `room_test.cpp`.
+
 1. **Record**: move sideways and slowly, overlap a lot, and finish where you began. **Tips** on the record screen says how to scan a room. Green dots show what has been seen; the blue line is your path.
 2. **Train**: pick a preset. Brush opens and trains, showing the splat as it grows.
    - *Quick look*: 3k steps at 720 px. Checks whether the capture worked.
