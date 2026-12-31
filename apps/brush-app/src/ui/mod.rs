@@ -2,6 +2,10 @@ pub mod app;
 pub mod camera_controls;
 
 pub mod ui_process;
+// The desktop program is built for Android too, and starts nothing in it.
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+pub(crate) mod watch;
 
 pub mod log_panel;
 mod panels;

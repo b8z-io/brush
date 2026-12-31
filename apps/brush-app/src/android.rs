@@ -54,12 +54,12 @@ fn keep_panics(app: &AndroidApp) {
     let Some(path) = app.internal_data_path().map(|dir| dir.join(PANIC_FILE)) else {
         return;
     };
-    crate::watch::start(path);
+    crate::ui::watch::start(path);
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let trace = std::backtrace::Backtrace::force_capture();
         log::error!("{info}");
-        crate::watch::failed(&info.to_string(), &trace.to_string());
+        crate::ui::watch::failed(&info.to_string(), &trace.to_string());
         before(info);
     }));
 }

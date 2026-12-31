@@ -220,14 +220,14 @@ impl UiProcess {
 
         let egui_ctx = self.read().ui_ctx.clone();
         #[cfg(target_os = "android")]
-        crate::watch::connect(egui_ctx.clone());
+        crate::ui::watch::connect(egui_ctx.clone());
 
         self.read()
             .actor
             .run(move || async move {
                 while let Some(msg) = process.stream.next().await {
                     #[cfg(target_os = "android")]
-                    crate::watch::message(&msg);
+                    crate::ui::watch::message(&msg);
 
                     // Stop the process if no one is listening anymore.
                     if sender.send(msg).is_err() {
@@ -238,7 +238,7 @@ impl UiProcess {
                     // doesn't make much sense.
                     if matches!(train_receiver.try_recv(), Ok(ControlMessage::Paused(true))) {
                         #[cfg(target_os = "android")]
-                        crate::watch::paused(true);
+                        crate::ui::watch::paused(true);
 
                         // Pause until we're explicitly unpaused. If the control channel
                         // closed (the process was reset / replaced, dropping the sender),
@@ -253,7 +253,7 @@ impl UiProcess {
                         }
 
                         #[cfg(target_os = "android")]
-                        crate::watch::paused(false);
+                        crate::ui::watch::paused(false);
                     }
 
                     // Mark egui as needing a repaint.
@@ -286,10 +286,10 @@ impl UiProcess {
         }
 
         #[cfg(target_os = "android")]
-        match crate::watch::news() {
-            Some(crate::watch::News::Failed(why)) => ret.push(Err(anyhow::anyhow!(why)
+        match crate::ui::watch::news() {
+            Some(crate::ui::watch::News::Failed(why)) => ret.push(Err(anyhow::anyhow!(why)
                 .context("Brush hit an error and stopped. Go back to Splat Studio for the report"))),
-            Some(crate::watch::News::Stalled(why)) => ret.push(Ok(ProcessMessage::Warning {
+            Some(crate::ui::watch::News::Stalled(why)) => ret.push(Ok(ProcessMessage::Warning {
                 error: anyhow::anyhow!(why)
                     .context("Training seems stuck. Go back to Splat Studio for the report"),
             })),
