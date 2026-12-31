@@ -84,6 +84,7 @@ jobs:
           mkdir -p scan/images && "$RUNNER_TEMP/align_test" write scan
           sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
           (cd scan/images && mogrify -format jpg -quality 92 ./*.ppm && rm ./*.ppm)
+          rm scan/{lined,both,truth}.json
 
       - name: Unit tests
         working-directory: apps/splat-studio

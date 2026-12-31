@@ -200,36 +200,53 @@ bool run(const char *name, double drift, bool light, bool unrelated) {
     return ok;
 }
 
-// The drifted scan in changing light as a capture folder, for trying the app in an emulator.
-// The photos are .ppm; transforms.json names them .jpg.
-bool write(const std::string &dir) {
-    FILE *json = fopen((dir + "/transforms.json").c_str(), "w");
+// The camera positions, and the light when there is any, as a capture's transforms.json.
+bool describe(const std::string &file, const std::vector<Pose> &poses, const std::vector<std::array<double, 3>> &light) {
+    FILE *json = fopen(file.c_str(), "w");
     if (!json) return false;
     fprintf(json, "{\"camera_model\":\"OPENCV\",\"fl_x\":%g,\"fl_y\":%g,\"cx\":%g,\"cy\":%g,\"w\":%d,\"h\":%d,\"splat_recorder\":{\"metric\":true},\"frames\":[",
             lens.fx, lens.fy, lens.cx, lens.cy, W, H);
-    bool ok = true;
+    for (int i = 0; i < N; i++) {
+        const Pose &p = poses[i];
+        fprintf(json, "%s{\"file_path\":\"images/frame_%05d.jpg\",\"timestamp_ns\":%lld,", i ? "," : "", i, i * 300000000ll);
+        if (!light.empty()) fprintf(json, "\"light\":[%.6g,%.6g,%.6g],", light[i][0], light[i][1], light[i][2]);
+        fprintf(json, "\"transform_matrix\":[");
+        for (int k = 0; k < 3; k++) fprintf(json, "[%.9g,%.9g,%.9g,%.9g],", p.R.m[k][0], p.R.m[k][1], p.R.m[k][2], p.p[k]);
+        fprintf(json, "[0,0,0,1]]}");
+    }
+    fprintf(json, "]}\n");
+    return fclose(json) == 0;
+}
+
+// The drifted scan in changing light as a capture folder, for trying the app in an emulator, and
+// beside its transforms.json the same scan lined up (lined.json), with its light evened out too
+// (both.json), and as well as could be (truth.json), for comparing what each trains to.
+// The photos are .ppm; the .json files name them .jpg.
+bool write(const std::string &dir) {
+    Aligner aligner(N, W, H, lens, 2);
+    std::vector<Pose> given(N), right(N);
+    std::vector<std::array<double, 3>> steady(N);
     for (int i = 0; i < N; i++) {
         const auto pixels = photo(i, true);
         char name[64];
-        snprintf(name, sizeof name, "/images/frame_%05d", i);
-        FILE *f = fopen((dir + name + ".ppm").c_str(), "wb");
-        if (!f) {
-            ok = false;
-            break;
-        }
+        snprintf(name, sizeof name, "/images/frame_%05d.ppm", i);
+        FILE *f = fopen((dir + name).c_str(), "wb");
+        if (!f) return false;
         fprintf(f, "P6 %d %d 255\n", W, H);
         for (uint32_t p : pixels) {
             const uint8_t rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
             fwrite(rgb, 1, 3, f);
         }
-        fclose(f);
-        const Pose p = drifted(i, 1);
-        fprintf(json, "%s{\"file_path\":\"%s.jpg\",\"timestamp_ns\":%lld,\"transform_matrix\":[", i ? "," : "", name + 1, i * 300000000ll);
-        for (int k = 0; k < 3; k++) fprintf(json, "[%.9g,%.9g,%.9g,%.9g],", p.R.m[k][0], p.R.m[k][1], p.R.m[k][2], p.p[k]);
-        fprintf(json, "[0,0,0,1]]}");
+        if (fclose(f)) return false;
+        right[i] = truth(i);
+        given[i] = drifted(i, 1);
+        aligner.set(i, pixels.data(), given[i], i * .3);
+        const double all = .75 / brightness(i, true), warm = warmth(i, true);
+        steady[i] = {all / (1 + warm), all, all / (1 - warm)};
     }
-    fprintf(json, "]}\n");
-    return fclose(json) == 0 && ok;
+    const Result r = aligner.solve();
+    return r.improved && !r.light.empty() && describe(dir + "/transforms.json", given, {}) && describe(dir + "/lined.json", r.poses, {}) &&
+           describe(dir + "/both.json", r.poses, r.light) && describe(dir + "/truth.json", right, steady);
 }
 
 } // namespace

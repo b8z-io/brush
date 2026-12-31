@@ -1,0 +1,67 @@
+# Trains a made-up room with drift and changing light, four ways, and scores each on photos it
+# never saw. On a software GPU, so small and slow; run it by hand after changing how scans are
+# lined up, or push to a branch named train-test.
+name: Train a made-up room
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["train-test"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "train-test"
+          cache-on-failure: true
+      - run: cargo build --release -p brush-cli
+      - name: The scan
+        run: |
+          sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
+          g++ -O3 -std=c++17 apps/splat-studio/app/src/main/cpp/align{,_test}.cpp -lpthread -o align_test
+          mkdir -p scan/images && ./align_test write scan
+          (cd scan/images && mogrify -format jpg -quality 92 ./*.ppm && rm ./*.ppm)
+          cp target/release/brush-cli scan/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scan
+          path: scan/
+          retention-days: 3
+
+  train:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        scan: [transforms, lined, both, truth]
+    name: train ${{ matrix.scan }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scan
+      - run: |
+          sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools > /dev/null
+          vulkaninfo --summary | grep -E 'deviceName|driverInfo'
+          mkdir -p out room && mv images room/ && cp ${{ matrix.scan }}.json room/transforms.json && chmod +x brush-cli
+          RUST_LOG=info timeout 80m ./brush-cli "$PWD/room" --total-train-iters 2000 --growth-stop-iter 1200 --max-resolution 480 \
+            --sh-degree 1 --max-splats 60000 --eval-split-every 8 --eval-every 500 --eval-save-to-disk \
+            --export-every 2000 --export-path "$PWD/out/" 2>&1 | tee out/log.txt | grep --line-buffered -E 'Eval|WARN|ERROR|panick|Loaded'
+          grep -q 'Eval iter 2000' out/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trained-${{ matrix.scan }}
+          path: out/
+          retention-days: 7
