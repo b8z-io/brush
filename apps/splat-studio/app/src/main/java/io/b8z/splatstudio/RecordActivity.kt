@@ -85,6 +85,7 @@ class RecordActivity : Activity(), GLSurfaceView.Renderer {
             setBackgroundColor(Color.argb(150, 0, 0, 0))
             setPadding(12, 12, 12, 32)
             addView(recordBtn, weighted())
+            addView(button("Tips") { Tips.show(this@RecordActivity) }, weighted())
             addView(button("Library") { finish() }, weighted())
         }
         val root = FrameLayout(this)
@@ -99,6 +100,7 @@ class RecordActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         root.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
+        Tips.showOnce(this)
     }
 
     private fun weighted() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(8, 0, 8, 0) }
@@ -244,11 +246,11 @@ class RecordActivity : Activity(), GLSurfaceView.Renderer {
         val text = buildString {
             append("AR $track  |  camera $cameraInfo\n")
             if (cap == null) {
-                append("Walk slowly around the object, keep it in view.\nTap Record to start.")
+                append("Move sideways and slowly; do not turn on the spot.\nTap Record to start, or Tips for how to scan a room.")
             } else {
                 append(String.format(Locale.UK, "REC  frames %d  path %.1f m  points %,d\n", cap.frameCount, cap.pathLength, cap.pointCount))
                 append("blurry skipped ${cap.rejectedBlur}  writing ${cap.pendingWrites}\n")
-                append("Green = seen, blue = your path. Cover every side, overlap a lot.")
+                append("Green = seen, blue = your path. Overlap a lot, end where you began.")
             }
         }
         runOnUiThread { status.text = text }
