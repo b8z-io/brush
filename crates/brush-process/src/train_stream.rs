@@ -99,8 +99,9 @@ pub(crate) async fn train_stream(
             .or(msg.meta.render_mode)
             .unwrap_or(SplatRenderMode::Default);
         let max_splats = train_stream_config.train_config.max_splats as usize;
-        let original = msg.data.num_splats();
-        let data = msg.data.subsample(max_splats);
+        let data = msg.data.without_non_finite();
+        let original = data.num_splats();
+        let data = data.subsample(max_splats);
         if data.num_splats() < original {
             emitter
                 .emit(ProcessMessage::Warning {

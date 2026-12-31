@@ -48,8 +48,8 @@ dependencies {
     //implementation "androidx.games:games-performance-tuner:1.5.0"
 
     // NB: This has to be EXACTLY the version specified in
-    // https://github.com/rust-mobile/android-activity/blob/0d299300f4120821ae1fcaaf0276129c512c2c96/android-activity/game-activity-csrc/game-activity/GameActivity.h#L24
-    implementation "androidx.games:games-activity:2.0.2"
+    // the android-activity release in Cargo.lock: 0.6.1 needs 4.4.0, and quits at start with 2.0.2.
+    implementation "androidx.games:games-activity:4.4.0"
 
     // To use the Games Controller Library
     //implementation "androidx.games:games-controller:1.1.0"

@@ -40,6 +40,35 @@ impl SplatData {
         self.means.len() / 3
     }
 
+    /// Drop points without a real position. Phone captures can hold a few, and one
+    /// is enough to upset the nearest-neighbour search that sizes the splats.
+    pub fn without_non_finite(self) -> Self {
+        let n = self.num_splats();
+        let good: Vec<bool> = self
+            .means
+            .chunks_exact(3)
+            .map(|p| p.iter().all(|v| v.is_finite()))
+            .collect();
+        if good.iter().all(|g| *g) {
+            return self;
+        }
+        let keep = |v: Vec<f32>| -> Vec<f32> {
+            let stride = v.len() / n;
+            v.chunks_exact(stride.max(1))
+                .zip(&good)
+                .filter(|(_, good)| **good)
+                .flat_map(|(chunk, _)| chunk.iter().copied())
+                .collect()
+        };
+        Self {
+            means: keep(self.means),
+            rotations: self.rotations.map(keep),
+            log_scales: self.log_scales.map(keep),
+            sh_coeffs: self.sh_coeffs.map(keep),
+            raw_opacities: self.raw_opacities.map(keep),
+        }
+    }
+
     /// Strided subsample down to at most `max_splats` points.
     ///
     /// COLMAP / large PLY initialisations can hold far more points than the
@@ -724,5 +753,25 @@ mod tests {
         assert!((imported_up.x - custom_up.x).abs() < 1e-5);
         assert!((imported_up.y - custom_up.y).abs() < 1e-5);
         assert!((imported_up.z - custom_up.z).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod non_finite_tests {
+    use super::SplatData;
+
+    #[test]
+    fn drops_only_points_without_a_position() {
+        let data = SplatData {
+            means: vec![0.0, 1.0, 2.0, 3.0, f32::NAN, 5.0, 6.0, 7.0, 8.0],
+            rotations: None,
+            log_scales: None,
+            sh_coeffs: Some(vec![0.1, 0.1, 0.1, 0.2, 0.2, 0.2, 0.3, 0.3, 0.3]),
+            raw_opacities: Some(vec![1.0, 2.0, 3.0]),
+        }
+        .without_non_finite();
+        assert_eq!(data.means, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+        assert_eq!(data.sh_coeffs, Some(vec![0.1, 0.1, 0.1, 0.3, 0.3, 0.3]));
+        assert_eq!(data.raw_opacities, Some(vec![1.0, 3.0]));
     }
 }

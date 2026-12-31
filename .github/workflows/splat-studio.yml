@@ -19,10 +19,19 @@ permissions:
 
 jobs:
   apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          # Never shipped: it starts Brush in an emulator.
+          - { abi: x86_64, target: x86_64-linux-android }
+    name: apk ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       NDK_VERSION: "25.2.9519653"
+      STUDIO_ABI: ${{ matrix.abi }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,18 +50,29 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: "splat-studio-android"
+          shared-key: "splat-studio-${{ matrix.abi }}"
+          cache-on-failure: true
 
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Build Brush core (arm64-v8a, release)
+      - name: Build Brush core (release)
         working-directory: apps/brush-app
-        run: cargo ndk -t arm64-v8a -P 26 -o ../splat-studio/app/src/main/jniLibs build --release -p brush-app
+        run: cargo ndk -t ${{ matrix.abi }} -P 26 -o ../splat-studio/app/src/main/jniLibs build --release -p brush-app
+
+      - name: What the library needs
+        run: |
+          so=apps/splat-studio/app/src/main/jniLibs/${{ matrix.abi }}/libbrush_app.so
+          readelf -dW "$so" | grep NEEDED
+          readelf -lW "$so" | awk '$1 == "LOAD" { print; if ($NF != "0x4000" && $NF != "0x10000") bad = 1 } END { exit bad }'
+
+      - name: Unit tests of reading captures
+        if: matrix.abi == 'x86_64'
+        run: cargo test -p brush-serde --lib non_finite
 
       - name: Unit tests
         working-directory: apps/splat-studio
@@ -62,22 +82,47 @@ jobs:
         working-directory: apps/splat-studio
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/studio-v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+          VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/studio-v') && github.ref_name || format('0.2.{0}', github.run_number) }}
           SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_PATH }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew --no-daemon :app:assembleRelease
 
+      - name: Let the emulator use KVM
+        if: matrix.abi == 'x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Start Brush in an emulator
+        if: matrix.abi == 'x86_64'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash apps/splat-studio/ci/start-brush.sh
+
       - uses: actions/upload-artifact@v4
-        continue-on-error: true
+        if: always() && matrix.abi == 'x86_64'
+        with:
+          name: emulator
+          path: emulator/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'arm64-v8a'
         with:
           name: splat-studio-apk
           path: apps/splat-studio/app/build/outputs/apk/release/*.apk
           retention-days: 14
 
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/studio-v')
+        if: startsWith(github.ref, 'refs/tags/studio-v') && matrix.abi == 'arm64-v8a'
         uses: softprops/action-gh-release@v2
         with:
           files: apps/splat-studio/app/build/outputs/apk/release/*.apk

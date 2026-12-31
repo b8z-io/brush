@@ -103,6 +103,7 @@ class StudioActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        Crash.showLast(this)
     }
 
     override fun onDestroy() {

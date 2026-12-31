@@ -47,6 +47,22 @@ fn take_launch_args(app: &AndroidApp) -> Option<brush_cli::Cli> {
     }
 }
 
+/// Where the last panic is kept, for the launcher to show. A phone has no console.
+const PANIC_FILE: &str = "brush_panic.txt";
+
+fn keep_panics(app: &AndroidApp) {
+    let Some(path) = app.internal_data_path().map(|dir| dir.join(PANIC_FILE)) else {
+        return;
+    };
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let trace = std::backtrace::Backtrace::force_capture();
+        log::error!("{info}");
+        let _ = std::fs::write(&path, format!("{info}\n{trace}\n"));
+        before(info);
+    }));
+}
+
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> jni::sys::jint {
@@ -58,6 +74,7 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
 
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    keep_panics(&app);
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

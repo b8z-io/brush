@@ -19,7 +19,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
-        ndk { abiFilters += "arm64-v8a" }
+        // Phones are arm64; CI also builds x86_64 to start the app in an emulator.
+        ndk { abiFilters += System.getenv("STUDIO_ABI") ?: "arm64-v8a" }
     }
 
     sourceSets {
@@ -35,7 +36,7 @@ android {
         // Release signing from environment (CI secrets); falls back to debug signing so builds always install.
         create("release") {
             val ks = System.getenv("SIGNING_KEYSTORE")
-            if (ks != null && file(ks).exists()) {
+            if (!ks.isNullOrEmpty() && file(ks).exists()) {
                 storeFile = file(ks)
                 storePassword = System.getenv("SIGNING_STORE_PASSWORD")
                 keyAlias = System.getenv("SIGNING_KEY_ALIAS")
@@ -72,10 +73,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation("com.google.ar:core:1.58.0")
     implementation("androidx.core:core:1.13.1")
-    // Brush's activity: GameActivity must match the version android-activity was built
-    // against (see apps/brush-app/app/build.gradle).
+    // Brush's activity: GameActivity must match the android-activity release in Cargo.lock
+    // (0.6.1 is built against 4.4.0). With another version Brush quits as it starts.
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.games:games-activity:2.0.2")
+    implementation("androidx.games:games-activity:4.4.0")
     testImplementation("junit:junit:4.13.2")
 }
