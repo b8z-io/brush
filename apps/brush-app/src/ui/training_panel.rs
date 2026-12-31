@@ -11,6 +11,8 @@ use crate::ui::UiMode;
 use crate::ui::panels::AppPane;
 use crate::ui::ui_process::UiProcess;
 
+type Exported = Result<(), Error>;
+
 pub struct TrainingPanel {
     train_progress: Option<u32>,
     last_train_step: Option<(Duration, u32)>,
@@ -18,10 +20,7 @@ pub struct TrainingPanel {
     iter_per_s_samples: u32,
     train_config: Option<TrainStreamConfig>,
     manual_export_iters: Vec<u32>,
-    export_channel: (
-        UnboundedSender<Result<(), Error>>,
-        UnboundedReceiver<Result<(), Error>>,
-    ),
+    export_channel: (UnboundedSender<Exported>, UnboundedReceiver<Exported>),
     export_note: Option<String>,
     training_done: bool,
     lod_progress: Option<(u32, u32)>,
