@@ -124,8 +124,9 @@ class StudioActivity : Activity() {
 
         if (splats.isEmpty() && captures.isEmpty()) {
             list.addView(text(
-                "Nothing here yet.\n\nTap Record and walk slowly around something with texture, " +
-                    "keeping it in view and overlapping a lot. Then train it here on the phone.\n\n" +
+                "Nothing here yet.\n\nTap Record and go slowly round a room or an object, stepping " +
+                    "sideways rather than turning on the spot. Tips on the recording screen says how " +
+                    "to get a good one. Then train it here on the phone.\n\n" +
                     "Import opens .ply and .splat files and capture zips from other apps.",
                 15f, dim,
             ).apply { setPadding(0, dp(28), 0, 0) })
