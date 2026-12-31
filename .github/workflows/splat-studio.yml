@@ -78,16 +78,29 @@ jobs:
         working-directory: apps/splat-studio
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
+      # Without the key (in a fork, say) the APK gets a throwaway one, and Android then
+      # refuses it as an update.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            (umask 077; echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing.p12")
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing.p12" >> "$GITHUB_ENV"
+          fi
+
       - name: Build APK
         working-directory: apps/splat-studio
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/studio-v') && github.ref_name || format('0.2.{0}', github.run_number) }}
-          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_PATH }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Who signed it
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs apps/splat-studio/app/build/outputs/apk/release/*.apk'
 
       - name: Let the emulator use KVM
         if: matrix.abi == 'x86_64'

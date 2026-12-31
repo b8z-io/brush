@@ -52,7 +52,7 @@ cd ../splat-studio
 # -> app/build/outputs/apk/release/app-release.apk
 ```
 
-Release builds are signed with the debug key unless the `SIGNING_*` environment variables point at a keystore. To keep upgrades installing over each other, build every APK with the same key.
+Release builds are signed with the debug key unless the `SIGNING_*` environment variables point at a keystore. To keep upgrades installing over each other, build every APK with the same key; CI takes it from the `SIGNING_KEYSTORE_B64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD` secrets.
 
 CI (`.github/workflows/splat-studio.yml`) builds the APK on pushes to `main` that touch Brush or the app, and attaches it to a release for `studio-v*` tags. Forks start with Actions turned off; enable them under the repo's Actions tab.
 
@@ -60,14 +60,16 @@ CI (`.github/workflows/splat-studio.yml`) builds the APK on pushes to `main` tha
 
 Kept small so upstream merges stay easy:
 
-- `apps/brush-app/src/android.rs`: reads the hand-off file above.
+- `apps/brush-app/src/android.rs`: reads the hand-off file above, and keeps the last panic for `Crash.kt` to show.
 - `crates/rrfd/src/android.rs` and `JNI_OnLoad`: ported to jni 0.22. Upstream moved to jni 0.22 without updating the Android code, so upstream's Android build doesn't compile at the moment (it isn't covered by upstream CI).
 - `crates/brush-process/src/train_stream.rs`: one `map_or_default` written as `map_or(Default::default(), ...)`, so it builds on Rust older than 1.100.
 
 ## Status
 
 - Built and unit-tested on Linux. The `.splat` converter matches splatkit's reader on a real 2.5M-splat file, apart from clamping of fully transparent or zero-size splats.
-- Not yet run on a phone. The first on-device run checks the Brush hand-off, training speed on a phone GPU, and the preset sizes.
+- CI opens Brush in an x86_64 emulator and checks that it stays open.
+- Training on a phone is not yet proven: speed, memory and the preset sizes are unknown.
+- GameActivity must match the `android-activity` release in `Cargo.lock`. With 2.0.2 in place of 4.4.0 Brush quit as it started.
 
 ## Licence
 
