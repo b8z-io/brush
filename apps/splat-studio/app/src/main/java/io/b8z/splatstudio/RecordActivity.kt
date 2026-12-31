@@ -205,7 +205,7 @@ class RecordActivity : Activity(), GLSurfaceView.Renderer {
         background.draw(frame)
 
         val cap = capture
-        if (cap != null && !finishing) cap.onFrame(frame, camera)
+        if (cap != null && !finishing) cap.onFrame(s, frame, camera)
 
         if (camera.trackingState == TrackingState.TRACKING) {
             val view = FloatArray(16)

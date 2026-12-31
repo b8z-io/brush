@@ -2,9 +2,12 @@ package io.b8z.splatstudio
 
 import android.media.Image
 import android.os.Build
+import com.google.ar.core.Anchor
 import com.google.ar.core.Camera
 import com.google.ar.core.Frame
+import com.google.ar.core.ImageMetadata
 import com.google.ar.core.Pose
+import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
 import org.json.JSONArray
@@ -40,17 +43,32 @@ data class CaptureSettings(
  * One recording. Writes a Nerfstudio-format dataset that Brush trains on directly:
  *
  *   <dir>/images/frame_00000.jpg     CPU camera images, sensor orientation
- *   <dir>/transforms.json            per-frame OpenGL camera-to-world poses (metres) + intrinsics
+ *   <dir>/transforms.json            corrected per-frame OpenGL camera-to-world poses (metres) + intrinsics
  *   <dir>/points.ply                 coloured starting points (ARCore features + depth), metric
  *   <dir>/capture.json               device, settings and stats
  *
  * ARCore's Camera.getPose() is an OpenGL camera (+X right, +Y up, -Z forward)
  * relative to the image readout, exactly the Nerfstudio convention, and in metres.
+ *
+ * ARCore goes on correcting its map, so a pose noted early no longer agrees with later
+ * ones. Every few keyframes therefore hang on an [Anchor], which ARCore moves along with
+ * its map, and the poses are worked out from the anchors when the recording ends.
  */
 class CaptureSession(val dir: File, private val settings: CaptureSettings) {
+    /** Neighbouring keyframes that are corrected together. [start] is where the anchor was made. */
+    private class Group(val anchor: Anchor?, val start: Pose) {
+        var frames = 0
+        fun now(): Pose = anchor?.takeIf { it.trackingState != TrackingState.STOPPED }?.pose ?: start
+        /** Moves something noted while the group was new to where it belongs now. */
+        fun correction(): Pose = now().compose(start.inverse())
+    }
+
+    private class Keyframe(val group: Int, val pose: Pose, val json: JSONObject)
+
+    private val groups = ArrayList<Group>()
     private val images = File(dir, "images").apply { mkdirs() }
     private val io = Executors.newSingleThreadExecutor()
-    private val frames = ArrayList<JSONObject>()
+    private val frames = ArrayList<Keyframe>()
     private val pending = AtomicInteger(0)
     private var lastPose: Pose? = null
     private var lastTime = 0L
@@ -72,7 +90,7 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
     val pointCount: Int @Synchronized get() = points.size
     val pendingWrites: Int get() = pending.get()
 
-    // voxel-deduplicated coloured points: key -> x,y,z,r,g,b
+    // voxel-deduplicated coloured points: key -> x,y,z,r,g,b,group
     private val points = HashMap<Long, FloatArray>()
     private val cameraPath = ArrayList<Float>()
     private val voxel = 0.01f
@@ -99,7 +117,7 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
     fun cameraPathXyz(): FloatArray = cameraPath.toFloatArray()
 
     /** Call every GL frame while recording. Returns true when a keyframe was taken. */
-    fun onFrame(frame: Frame, camera: Camera): Boolean {
+    fun onFrame(session: Session, frame: Frame, camera: Camera): Boolean {
         if (frames.size >= settings.maxFrames) return false
         if (camera.trackingState != TrackingState.TRACKING) {
             rejectedTracking++
@@ -145,32 +163,25 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
         imgW = w; imgH = h
         fx = f[0] * sx; fy = f[1] * sy; cx = pp[0] * sx; cy = pp[1] * sy
 
-        val m = FloatArray(16)
-        pose.toMatrix(m, 0) // column-major
         val idx = frames.size
         val name = String.format("images/frame_%05d.jpg", idx)
-        // ARCore's world is Y-up; splatkit, Blender and the rest of the pipeline use Z-up.
-        // Rotate the world (not the camera): x' = x, y' = -z, z' = y.
-        val rows = JSONArray()
-        for (r in 0 until 4) rows.put(JSONArray().apply {
-            for (c in 0 until 4) {
-                val v = when (r) {
-                    1 -> -m[c * 4 + 2]
-                    2 -> m[c * 4 + 1]
-                    else -> m[c * 4 + r]
-                }
-                put(v.toDouble())
-            }
-        })
-        frames.add(JSONObject().apply {
+        joinGroup(session, pose)
+        frames.add(Keyframe(groups.size - 1, pose, JSONObject().apply {
             put("file_path", name)
-            put("transform_matrix", rows)
             put("fl_x", fx.toDouble()); put("fl_y", fy.toDouble())
             put("cx", cx.toDouble()); put("cy", cy.toDouble())
             put("w", w); put("h", h)
             put("timestamp_ns", frame.timestamp)
             put("sharpness", sharp)
-        })
+            // How the camera was set: the light in a room is seldom even.
+            try {
+                val meta = frame.imageMetadata
+                put("exposure_ns", meta.getLong(ImageMetadata.SENSOR_EXPOSURE_TIME))
+                put("iso", meta.getInt(ImageMetadata.SENSOR_SENSITIVITY))
+            } catch (_: Exception) {
+                // not every phone tells
+            }
+        }))
 
         val fileOut = File(dir, name)
         pending.incrementAndGet()
@@ -191,6 +202,36 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
         return true
     }
 
+    private fun joinGroup(session: Session, pose: Pose) {
+        val last = groups.lastOrNull()
+        if (last == null || last.frames >= GROUP_FRAMES || distance(pose, last.start) > GROUP_M || angleDeg(pose, last.start) > GROUP_DEG) {
+            val anchor = try { session.createAnchor(pose) } catch (_: Exception) { null }
+            groups.add(Group(anchor, pose))
+        }
+        groups.last().frames++
+    }
+
+    /**
+     * ARCore's world is Y-up; splatkit, Blender and the rest of the pipeline use Z-up.
+     * Rotate the world (not the camera): x' = x, y' = -z, z' = y.
+     */
+    private fun zUp(pose: Pose): JSONArray {
+        val m = FloatArray(16)
+        pose.toMatrix(m, 0) // column-major
+        val rows = JSONArray()
+        for (r in 0 until 4) rows.put(JSONArray().apply {
+            for (c in 0 until 4) {
+                val v = when (r) {
+                    1 -> -m[c * 4 + 2]
+                    2 -> m[c * 4 + 1]
+                    else -> m[c * 4 + r]
+                }
+                put(v.toDouble())
+            }
+        })
+        return rows
+    }
+
     private fun project(pose: Pose, x: Float, y: Float, z: Float): FloatArray? {
         val c = pose.inverse().transformPoint(floatArrayOf(x, y, z))
         if (c[2] >= -0.05f) return null // OpenGL camera looks down -Z
@@ -208,7 +249,7 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
         val ky = floor(y / voxel).toLong() and 0x1FFFFF
         val kz = floor(z / voxel).toLong() and 0x1FFFFF
         val key = (kx shl 42) or (ky shl 21) or kz
-        if (!points.containsKey(key)) points[key] = floatArrayOf(x, y, z, rgb[0].toFloat(), rgb[1].toFloat(), rgb[2].toFloat())
+        if (!points.containsKey(key)) points[key] = floatArrayOf(x, y, z, rgb[0].toFloat(), rgb[1].toFloat(), rgb[2].toFloat(), (groups.size - 1).toFloat())
     }
 
     private fun collectFeaturePoints(frame: Frame, pose: Pose, nv21: ByteArray, w: Int, h: Int) {
@@ -283,7 +324,17 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
     fun finish(deviceInfo: JSONObject): File {
         io.shutdown()
         io.awaitTermination(2, TimeUnit.MINUTES)
-        val hasPoints = writePly(File(dir, "points.ply"))
+        val corrections = groups.map { it.correction() }
+        var movedM = 0f
+        var turnedDeg = 0f
+        for (k in frames) {
+            val pose = corrections[k.group].compose(k.pose)
+            movedM = maxOf(movedM, distance(pose, k.pose))
+            turnedDeg = maxOf(turnedDeg, angleDeg(pose, k.pose))
+            k.json.put("transform_matrix", zUp(pose))
+            k.json.put("arcore_live_matrix", zUp(k.pose))
+        }
+        val hasPoints = writePly(File(dir, "points.ply"), corrections)
         val tf = JSONObject().apply {
             put("camera_model", "OPENCV")
             put("fl_x", fx.toDouble()); put("fl_y", fy.toDouble())
@@ -294,11 +345,11 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
             put("splat_recorder", JSONObject().apply {
                 put("metric", true)
                 put("units", "metres")
-                put("pose_source", "ARCore Camera.getPose")
+                put("pose_source", "ARCore Camera.getPose, corrected by anchors at the end")
                 put("world_up", "+Z")
                 put("converted_from", "ARCore world (Y-up): x'=x, y'=-z, z'=y")
             })
-            put("frames", JSONArray(frames))
+            put("frames", JSONArray(frames.map { it.json }))
         }
         File(dir, "transforms.json").writeText(tf.toString(1))
         val info = JSONObject().apply {
@@ -310,6 +361,9 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
             put("points", points.size)
             put("path_length_m", pathLength.toDouble())
             put("rejected_blur", rejectedBlur)
+            put("anchors", groups.count { it.anchor != null })
+            put("corrected_by_m", movedM.toDouble())
+            put("corrected_by_deg", turnedDeg.toDouble())
             put("duration_s", (System.currentTimeMillis() - startTime) / 1000.0)
             put("image_size", JSONArray(listOf(imgW, imgH)))
             put("settings", JSONObject().apply {
@@ -319,11 +373,12 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
             put("extra", deviceInfo)
         }
         File(dir, "capture.json").writeText(info.toString(2))
+        groups.forEach { it.anchor?.detach() }
         return zip()
     }
 
     @Synchronized
-    private fun writePly(file: File): Boolean {
+    private fun writePly(file: File, corrections: List<Pose>): Boolean {
         if (points.isEmpty()) return false
         val n = points.size
         BufferedOutputStream(FileOutputStream(file), 1 shl 16).use { out ->
@@ -333,7 +388,8 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
             val bb = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)
             for (p in points.values) {
                 bb.clear()
-                bb.putFloat(p[0]); bb.putFloat(-p[2]); bb.putFloat(p[1]) // Y-up -> Z-up, as the poses
+                val at = corrections[p[6].toInt()].transformPoint(floatArrayOf(p[0], p[1], p[2]))
+                bb.putFloat(at[0]); bb.putFloat(-at[2]); bb.putFloat(at[1]) // Y-up -> Z-up, as the poses
                 bb.put(p[3].toInt().toByte()); bb.put(p[4].toInt().toByte()); bb.put(p[5].toInt().toByte())
                 out.write(bb.array(), 0, 15)
             }
@@ -361,6 +417,11 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
     }
 
     companion object {
+        // Small enough to be stiff, few enough for ARCore to follow them all.
+        private const val GROUP_FRAMES = 12
+        private const val GROUP_M = 0.4f
+        private const val GROUP_DEG = 30f
+
         fun distance(a: Pose, b: Pose): Float {
             val dx = a.tx() - b.tx(); val dy = a.ty() - b.ty(); val dz = a.tz() - b.tz()
             return sqrt(dx * dx + dy * dy + dz * dz)
