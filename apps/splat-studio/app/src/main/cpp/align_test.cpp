@@ -200,9 +200,42 @@ bool run(const char *name, double drift, bool light, bool unrelated) {
     return ok;
 }
 
+// The drifted scan in changing light as a capture folder, for trying the app in an emulator.
+// The photos are .ppm; transforms.json names them .jpg.
+bool write(const std::string &dir) {
+    FILE *json = fopen((dir + "/transforms.json").c_str(), "w");
+    if (!json) return false;
+    fprintf(json, "{\"camera_model\":\"OPENCV\",\"fl_x\":%g,\"fl_y\":%g,\"cx\":%g,\"cy\":%g,\"w\":%d,\"h\":%d,\"splat_recorder\":{\"metric\":true},\"frames\":[",
+            lens.fx, lens.fy, lens.cx, lens.cy, W, H);
+    bool ok = true;
+    for (int i = 0; i < N; i++) {
+        const auto pixels = photo(i, true);
+        char name[64];
+        snprintf(name, sizeof name, "/images/frame_%05d", i);
+        FILE *f = fopen((dir + name + ".ppm").c_str(), "wb");
+        if (!f) {
+            ok = false;
+            break;
+        }
+        fprintf(f, "P6 %d %d 255\n", W, H);
+        for (uint32_t p : pixels) {
+            const uint8_t rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
+            fwrite(rgb, 1, 3, f);
+        }
+        fclose(f);
+        const Pose p = drifted(i, 1);
+        fprintf(json, "%s{\"file_path\":\"%s.jpg\",\"timestamp_ns\":%lld,\"transform_matrix\":[", i ? "," : "", name + 1, i * 300000000ll);
+        for (int k = 0; k < 3; k++) fprintf(json, "[%.9g,%.9g,%.9g,%.9g],", p.R.m[k][0], p.R.m[k][1], p.R.m[k][2], p.p[k]);
+        fprintf(json, "[0,0,0,1]]}");
+    }
+    fprintf(json, "]}\n");
+    return fclose(json) == 0 && ok;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 3 && std::string(argv[1]) == "write") return write(argv[2]) ? 0 : 1;
     const std::pair<const char *, std::function<bool()>> tests[] = {
         {"drift", [] { return run("drift", 1, false, false); }},
         {"light", [] { return run("drift, changing light", 1, true, false); }},
