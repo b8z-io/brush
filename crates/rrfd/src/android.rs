@@ -39,7 +39,9 @@ pub(crate) async fn save_file(default_name: &str, data: &[u8]) -> std::io::Resul
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |t| t.as_secs());
-    let (stem, extension) = default_name.rsplit_once('.').unwrap_or((default_name, "bin"));
+    let (stem, extension) = default_name
+        .rsplit_once('.')
+        .unwrap_or((default_name, "bin"));
     // Under another name until it is whole, so a listing never shows half a file.
     let part = dir.join(format!("{stem}_{now}.part"));
     tokio::fs::write(&part, data).await?;

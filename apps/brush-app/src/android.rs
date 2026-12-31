@@ -47,18 +47,19 @@ fn take_launch_args(app: &AndroidApp) -> Option<brush_cli::Cli> {
     }
 }
 
-/// Where the last panic is kept, for the launcher to show. A phone has no console.
+/// Where the last panic or stall is kept, for the launcher to show. A phone has no console.
 const PANIC_FILE: &str = "brush_panic.txt";
 
 fn keep_panics(app: &AndroidApp) {
     let Some(path) = app.internal_data_path().map(|dir| dir.join(PANIC_FILE)) else {
         return;
     };
+    crate::watch::start(path);
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let trace = std::backtrace::Backtrace::force_capture();
         log::error!("{info}");
-        let _ = std::fs::write(&path, format!("{info}\n{trace}\n"));
+        crate::watch::failed(&info.to_string(), &trace.to_string());
         before(info);
     }));
 }

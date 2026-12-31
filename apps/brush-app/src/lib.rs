@@ -3,6 +3,8 @@
 // Platform-specific modules.
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod watch;
 #[cfg(target_family = "wasm")]
 pub mod wasm;
 

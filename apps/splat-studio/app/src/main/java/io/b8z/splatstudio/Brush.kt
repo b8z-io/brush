@@ -26,8 +26,8 @@ enum class Preset(
     private val exportEvery: Int,
 ) {
     QUICK("quick", "Quick look", "3k steps, 720 px - see if the capture worked", 3_000, 1_500, 720, 1, 500_000, 1_000),
-    STANDARD("standard", "Standard", "8k steps, 1080 px - a decent splat", 8_000, 4_000, 1080, 2, 1_500_000, 2_000),
-    DETAIL("detail", "Detail", "20k steps, 1440 px - leave it on charge", 20_000, 10_000, 1440, 3, 3_000_000, 5_000);
+    STANDARD("standard", "Standard", "8k steps, 1080 px - a decent splat", 8_000, 4_000, 1080, 2, 1_500_000, 1_000),
+    DETAIL("detail", "Detail", "20k steps, 1440 px - leave it on charge", 20_000, 10_000, 1440, 3, 3_000_000, 2_000);
 
     val args: List<String>
         get() = listOf(
@@ -37,6 +37,8 @@ enum class Preset(
             "--sh-degree", "$shDegree",
             "--max-splats", "$maxSplats",
             "--export-every", "$exportEvery",
+            // Brush would keep up to 6 GiB of photos; past this it reads them again instead.
+            "--max-scene-batch-cache-size", "400M",
         )
 }
 

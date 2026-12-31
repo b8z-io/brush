@@ -35,26 +35,32 @@ object Crash {
 
     fun javaError(ctx: Context) = File(ctx.filesDir, "java_error.txt")
 
-    /** Shows the newest unexpected exit once. */
+    /** Shows the newest unexpected exit, or a note Brush left without closing, once. */
     fun showLast(activity: Activity) {
         val prefs = activity.getSharedPreferences("crash", Context.MODE_PRIVATE)
         val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val exit = am.getHistoricalProcessExitReasons(activity.packageName, 0, 10)
             .filter { it.timestamp > prefs.getLong(SEEN, 0L) }
-            .firstOrNull { reason(it.reason) != null } ?: return
-        prefs.edit().putLong(SEEN, exit.timestamp).apply()
+            .firstOrNull { reason(it.reason) != null }
 
         val notes = listOf(javaError(activity), File(activity.filesDir, PANIC_FILE)).filter { it.exists() }
         val said = notes.joinToString("\n") { it.readText() }
+        // Brush can stop training and stay open; then there is a note and no exit to go with it.
+        if (exit == null && said.isBlank()) return
+        if (exit != null) prefs.edit().putLong(SEEN, exit.timestamp).apply()
         notes.forEach { it.delete() }
-        val trace = if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+        val trace = if (exit?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
             runCatching { exit.traceInputStream?.use { it.readBytes() } }.getOrNull()
         } else null
 
         val report = buildString {
             appendLine("Splat Studio ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
-            appendLine("${exit.processName}: ${why(exit)} at ${Date(exit.timestamp)}, status ${exit.status}")
-            appendLine("memory ${exit.pss / 1024} MB; ${exit.description.orEmpty()}")
+            if (exit != null) {
+                appendLine("${exit.processName}: ${why(exit)} at ${Date(exit.timestamp)}, status ${exit.status}")
+                appendLine("memory ${exit.pss / 1024} MB; ${exit.description.orEmpty()}")
+            } else {
+                appendLine("Brush stopped working but stayed open")
+            }
             appendLine(said)
             if (trace != null) {
                 appendLine(readable(trace).joinToString("\n"))
@@ -65,11 +71,16 @@ object Crash {
         val file = File(activity.getExternalFilesDir(null) ?: activity.filesDir, "last_crash.txt")
         file.writeText(report)
 
-        val who = if (exit.processName.endsWith(":brush")) "Brush" else "Splat Studio"
-        val first = said.lineSequence().firstOrNull { it.isNotBlank() } ?: exit.description.orEmpty()
+        val title = when {
+            exit == null -> "Brush stopped working"
+            exit.processName.endsWith(":brush") -> "Brush closed by itself"
+            else -> "Splat Studio closed by itself"
+        }
+        val first = said.lineSequence().firstOrNull { it.isNotBlank() } ?: exit?.description.orEmpty()
+        val why = exit?.let { why(it) } ?: "It stayed open, but training stopped. Splats saved so far are kept"
         AlertDialog.Builder(activity)
-            .setTitle("$who closed by itself")
-            .setMessage("${why(exit)}.\n\n${first.take(400)}")
+            .setTitle(title)
+            .setMessage("$why.\n\n${first.take(400)}")
             .setPositiveButton("Share report") { _, _ -> Actions.share(activity, file) }
             .setNegativeButton("Close", null)
             .show()
