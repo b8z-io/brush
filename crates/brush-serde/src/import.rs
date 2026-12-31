@@ -46,7 +46,9 @@ impl SplatData {
         let n = self.num_splats();
         let good: Vec<bool> = self
             .means
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| p.iter().all(|v| v.is_finite()))
             .collect();
         if good.iter().all(|g| *g) {
