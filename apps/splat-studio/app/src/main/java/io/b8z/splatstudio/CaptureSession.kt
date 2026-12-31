@@ -382,7 +382,7 @@ class CaptureSession(val dir: File, private val settings: CaptureSettings) {
         if (points.isEmpty()) return false
         val n = points.size
         BufferedOutputStream(FileOutputStream(file), 1 shl 16).use { out ->
-            out.write(("ply\nformat binary_little_endian 1.0\ncomment splat-recorder ARCore points (metres)\n" +
+            out.write(("ply\nformat binary_little_endian 1.0\ncomment splat-recorder ARCore points (metres)\n${Align.UP}\n" +
                 "element vertex $n\nproperty float x\nproperty float y\nproperty float z\n" +
                 "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n").toByteArray())
             val bb = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)

@@ -18,7 +18,11 @@ pub struct TrainingPanel {
     iter_per_s_samples: u32,
     train_config: Option<TrainStreamConfig>,
     manual_export_iters: Vec<u32>,
-    export_channel: (UnboundedSender<Error>, UnboundedReceiver<Error>),
+    export_channel: (
+        UnboundedSender<Result<(), Error>>,
+        UnboundedReceiver<Result<(), Error>>,
+    ),
+    export_note: Option<String>,
     training_done: bool,
     lod_progress: Option<(u32, u32)>,
     // Owns the export worker thread. One Actor for the whole panel
@@ -36,6 +40,7 @@ impl Default for TrainingPanel {
             train_config: None,
             manual_export_iters: Vec::new(),
             export_channel: tokio::sync::mpsc::unbounded_channel(),
+            export_note: None,
             training_done: false,
             lod_progress: None,
             export_actor: Actor::new("training-panel-export"),
@@ -51,6 +56,7 @@ impl TrainingPanel {
         self.iter_per_s_samples = 0;
         self.train_config = None;
         self.manual_export_iters.clear();
+        self.export_note = None;
         self.training_done = false;
         self.lod_progress = None;
     }
@@ -306,16 +312,28 @@ impl AppPane for TrainingPanel {
 
                         self.export_actor
                             .run(move || async move {
-                                if let Err(e) = export(splats, up_axis, units_per_meter).await {
-                                    let _ = sender.send(e);
-                                    ctx.request_repaint();
-                                }
+                                let result = export(splats, up_axis, units_per_meter).await;
+                                let _ = sender.send(result);
+                                ctx.request_repaint();
                             })
                             .detach();
                     }
                 });
             }
         });
+
+        while let Ok(result) = self.export_channel.1.try_recv() {
+            self.export_note = match result {
+                Ok(()) if cfg!(target_os = "android") => {
+                    Some("Saved. It is in the library.".to_owned())
+                }
+                Ok(()) => Some("Saved.".to_owned()),
+                Err(e) => Some(format!("Not saved: {e}")),
+            };
+        }
+        if let Some(note) = &self.export_note {
+            ui.label(RichText::new(note).size(12.0));
+        }
 
         ui.add_space(4.0);
 

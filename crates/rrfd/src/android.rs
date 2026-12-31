@@ -4,6 +4,7 @@ use jni::sys::jint;
 use jni::{EnvUnowned, JavaVM, jni_sig, jni_str};
 use lazy_static::lazy_static;
 use std::os::fd::FromRawFd;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::RwLock;
 use tokio::fs::File;
@@ -12,6 +13,7 @@ use tokio::sync::mpsc::Sender;
 // Written for jni 0.22 (attach_current_thread takes a closure; Global<T> refs).
 
 lazy_static! {
+    static ref SAVE_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
     static ref VM: RwLock<Option<Arc<JavaVM>>> = RwLock::new(None);
     static ref CHANNEL: RwLock<Option<Sender<Option<File>>>> = RwLock::new(None);
     static ref START_FILE_PICKER: RwLock<Option<JStaticMethodID>> = RwLock::new(None);
@@ -20,6 +22,28 @@ lazy_static! {
 
 fn jni_error(e: jni::errors::Error) -> std::io::Error {
     std::io::Error::other(format!("JNI error: {e:?}"))
+}
+
+/// Where [`save_file`] puts files.
+pub fn set_save_dir(dir: PathBuf) {
+    *SAVE_DIR.write().unwrap() = Some(dir);
+}
+
+pub(crate) async fn save_file(default_name: &str, data: &[u8]) -> std::io::Result<()> {
+    let dir = SAVE_DIR
+        .read()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| std::io::Error::other("There is nowhere to save files"))?;
+    tokio::fs::create_dir_all(&dir).await?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs());
+    let (stem, extension) = default_name.rsplit_once('.').unwrap_or((default_name, "bin"));
+    // Under another name until it is whole, so a listing never shows half a file.
+    let part = dir.join(format!("{stem}_{now}.part"));
+    tokio::fs::write(&part, data).await?;
+    tokio::fs::rename(&part, dir.join(format!("{stem}_{now}.{extension}"))).await
 }
 
 /// Must be called from `JNI_OnLoad`: `FindClass` only sees the app's classes from a

@@ -75,6 +75,10 @@ pub extern "system" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut c_void) -> 
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     keep_panics(&app);
+    // Splat Studio lists what is in here.
+    if let Some(dir) = app.external_data_path() {
+        rrfd::android::set_save_dir(dir.join("imported"));
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

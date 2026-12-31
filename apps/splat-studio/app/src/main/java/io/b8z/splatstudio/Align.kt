@@ -24,8 +24,10 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object Align {
     /** Goes up when a scan that was done before deserves another go. */
-    private const val VERSION = 1
+    private const val VERSION = 2 // 2: says which way is up
     private const val WIDTH = 960
+    /** For Brush, which otherwise guesses from how the camera was held, and a phone is held on its side. */
+    const val UP = "comment Vertical axis: z"
     private const val MAX_M = 8.0
     private const val HEADER = 9 // numbers before the poses in what solve() returns
 
@@ -153,7 +155,7 @@ object Align {
             }
         }
         BufferedOutputStream(to.outputStream(), 1 shl 16).use { out ->
-            out.write(("ply\nformat binary_little_endian 1.0\nelement vertex $n\nproperty float x\nproperty float y\nproperty float z\n" +
+            out.write(("ply\nformat binary_little_endian 1.0\n$UP\nelement vertex $n\nproperty float x\nproperty float y\nproperty float z\n" +
                 "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n").toByteArray())
             out.write(body.array(), 0, body.position())
         }

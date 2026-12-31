@@ -53,7 +53,7 @@ object Crash {
 
         val report = buildString {
             appendLine("Splat Studio ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
-            appendLine("${exit.processName}: ${reason(exit.reason)} at ${Date(exit.timestamp)}, status ${exit.status}")
+            appendLine("${exit.processName}: ${why(exit)} at ${Date(exit.timestamp)}, status ${exit.status}")
             appendLine("memory ${exit.pss / 1024} MB; ${exit.description.orEmpty()}")
             appendLine(said)
             if (trace != null) {
@@ -69,11 +69,17 @@ object Crash {
         val first = said.lineSequence().firstOrNull { it.isNotBlank() } ?: exit.description.orEmpty()
         AlertDialog.Builder(activity)
             .setTitle("$who closed by itself")
-            .setMessage("${reason(exit.reason)}.\n\n${first.take(400)}")
+            .setMessage("${why(exit)}.\n\n${first.take(400)}")
             .setPositiveButton("Share report") { _, _ -> Actions.share(activity, file) }
             .setNegativeButton("Close", null)
             .show()
     }
+
+    /** Android often clears away an app that is out of sight; that is no fault of the app's. */
+    private fun why(exit: ApplicationExitInfo): String? =
+        if (exit.reason == ApplicationExitInfo.REASON_LOW_MEMORY && exit.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE)
+            "Android closed it in the background to free memory. Splats saved so far are kept"
+        else reason(exit.reason)
 
     /** Null for the ordinary ways to end, which include [BrushLauncher.stop]. */
     private fun reason(code: Int): String? = when (code) {

@@ -71,7 +71,7 @@ Kept small so upstream merges stay easy:
 
 - Built and unit-tested on Linux. The `.splat` converter matches splatkit's reader on a real 2.5M-splat file, apart from clamping of fully transparent or zero-size splats.
 - CI opens Brush in an x86_64 emulator and checks that it stays open.
-- Training on a phone is not yet proven: speed, memory and the preset sizes are unknown.
+- *Quick look* has trained a real scan of a room on a Galaxy Fold 8 (306 photos, 216k splats). Drawn from 12 of its own cameras it scored 22 dB against the photos. *Standard* and *Detail* are untried on a phone.
 - GameActivity must match the `android-activity` release in `Cargo.lock`. With 2.0.2 in place of 4.4.0 Brush quit as it started.
 
 ## Licence

@@ -75,7 +75,8 @@ pub async fn pick_directory() -> Result<PathBuf, PickFileError> {
 
 /// Saves data to a file and returns the filename the data was saved too.
 ///
-/// Nb: Does not work on Android currently.
+/// On Android there is no dialog: it goes in the folder given to `android::set_save_dir`,
+/// under a name that is not taken.
 pub async fn save_file(default_name: &str, data: Vec<u8>) -> Result<(), PickFileError> {
     #[cfg(all(not(target_os = "android"), not(target_family = "wasm")))]
     {
@@ -97,8 +98,7 @@ pub async fn save_file(default_name: &str, data: Vec<u8>) -> Result<(), PickFile
 
     #[cfg(target_os = "android")]
     {
-        let _ = default_name;
-        let _ = data;
-        panic!("No saving on Android yet.")
+        android::save_file(default_name, &data).await?;
+        Ok(())
     }
 }
