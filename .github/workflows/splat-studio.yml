@@ -82,7 +82,7 @@ jobs:
           g++ -O3 -std=c++17 -Wall -Wextra -Werror apps/splat-studio/app/src/main/cpp/align{,_test}.cpp -lpthread -o "$RUNNER_TEMP/align_test"
           "$RUNNER_TEMP/align_test"
           mkdir -p scan/images && "$RUNNER_TEMP/align_test" write scan
-          sudo apt-get install -y imagemagick > /dev/null
+          sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
           (cd scan/images && mogrify -format jpg -quality 92 ./*.ppm && rm ./*.ppm)
 
       - name: Unit tests
