@@ -287,8 +287,10 @@ impl UiProcess {
 
         #[cfg(target_os = "android")]
         match crate::ui::watch::news() {
-            Some(crate::ui::watch::News::Failed(why)) => ret.push(Err(anyhow::anyhow!(why)
-                .context("Brush hit an error and stopped. Go back to Splat Studio for the report"))),
+            Some(crate::ui::watch::News::Failed(why)) => ret
+                .push(Err(anyhow::anyhow!(why).context(
+                    "Brush hit an error and stopped. Go back to Splat Studio for the report",
+                ))),
             Some(crate::ui::watch::News::Stalled(why)) => ret.push(Ok(ProcessMessage::Warning {
                 error: anyhow::anyhow!(why)
                     .context("Training seems stuck. Go back to Splat Studio for the report"),
