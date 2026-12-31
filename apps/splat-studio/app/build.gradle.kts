@@ -9,7 +9,7 @@ val brushJniLibs = System.getenv("BRUSH_JNILIBS") ?: "src/main/jniLibs"
 android {
     namespace = "io.b8z.splatstudio"
     compileSdk = 35
-    // Same NDK as upstream Brush (apps/brush-app/app/build.gradle); only used for stripping here.
+    // Same NDK as upstream Brush (apps/brush-app/app/build.gradle).
     ndkVersion = "25.2.9519653"
 
     defaultConfig {
@@ -21,7 +21,11 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
         // Phones are arm64; CI also builds x86_64 to start the app in an emulator.
         ndk { abiFilters += System.getenv("STUDIO_ABI") ?: "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
     }
+
+    // Corrects a scan's camera positions before training (Align.kt).
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
     sourceSets {
         getByName("main") {

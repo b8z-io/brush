@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.text.InputType
+import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -26,9 +27,34 @@ object Actions {
         val labels = presets.map { "${it.label}\n${it.blurb}" }.toTypedArray()
         AlertDialog.Builder(a)
             .setTitle("Train ${capture.name} on this phone")
-            .setItems(labels) { _, i -> BrushLauncher.train(a, capture, presets[i], then) }
+            .setItems(labels) { _, i -> straighten(a, capture) { ready -> BrushLauncher.train(a, ready, presets[i], then) } }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /** Corrects the capture's camera positions once, before its first training. */
+    private fun straighten(a: Activity, capture: Library.Capture, then: (Library.Capture) -> Unit) {
+        val dialog = AlertDialog.Builder(a).setTitle("Lining up the photos").setMessage("Starting\u2026").setCancelable(false).show()
+        a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        thread {
+            var ready = capture
+            val note = try {
+                val dir = Library.unpacked(a, capture)
+                if (dir == null) null else {
+                    ready = capture.copy(dir = dir)
+                    Align.run(dir) { t -> a.runOnUiThread { dialog.setMessage(t) } }
+                }
+            } catch (e: Exception) {
+                // The scan is untouched; it can still be trained as it was recorded.
+                "Could not line up the photos (${e.message}). Training with the recorded positions."
+            }
+            a.runOnUiThread {
+                if (a.isDestroyed) return@runOnUiThread
+                dialog.dismiss()
+                note?.let { toast(a, it) }
+                then(ready)
+            }
+        }
     }
 
     fun share(a: Activity, f: File) {

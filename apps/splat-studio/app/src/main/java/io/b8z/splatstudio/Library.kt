@@ -3,6 +3,8 @@ package io.b8z.splatstudio
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.util.zip.ZipFile
 
 /**
  * Everything Splat Studio keeps lives in the app's external files dir, so it shows up
@@ -56,7 +58,7 @@ object Library {
     fun captures(ctx: Context): List<Capture> {
         val dir = capturesDir(ctx)
         val imported = importedDir(ctx)
-        val folders = dir.listFiles { f -> f.isDirectory && File(f, "transforms.json").exists() }.orEmpty()
+        val folders = dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && File(f, "transforms.json").exists() }.orEmpty()
             .associateBy { it.name }
         val isZip = { f: File -> f.isFile && f.extension.equals("zip", true) }
         val zips = (dir.listFiles().orEmpty().filter(isZip) + imported.listFiles().orEmpty().filter(isZip))
@@ -111,6 +113,33 @@ object Library {
     fun thumbnailFor(ctx: Context, splat: Splat): File? {
         val cap = splat.capture ?: return null
         return File(capturesDir(ctx), "$cap/images/frame_00000.jpg").takeIf { it.exists() }
+    }
+
+    /**
+     * The folder of a capture made by one of our recorders, unzipping it if there is only a zip.
+     * Null for a capture from elsewhere, whose positions are left alone.
+     */
+    fun unpacked(ctx: Context, c: Capture): File? {
+        c.dir?.let { return it }
+        ZipFile(c.zip ?: return null).use { zip ->
+            val main = zip.entries().asSequence().firstOrNull { it.name.substringAfterLast('/') == "transforms.json" } ?: return null
+            if (!Align.isOurs(JSONObject(zip.getInputStream(main).bufferedReader().readText()))) return null
+            val prefix = main.name.removeSuffix("transforms.json")
+            val out = File(capturesDir(ctx), c.name)
+            val tmp = File(capturesDir(ctx), ".${c.name}.tmp").apply { deleteRecursively(); mkdirs() }
+            for (e in zip.entries()) {
+                if (e.isDirectory || !e.name.startsWith(prefix)) continue
+                val f = File(tmp, e.name.removePrefix(prefix))
+                if (!f.canonicalPath.startsWith(tmp.canonicalPath + File.separator)) continue
+                f.parentFile?.mkdirs()
+                zip.getInputStream(e).use { i -> f.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            }
+            if (!tmp.renameTo(out)) {
+                tmp.deleteRecursively()
+                throw IOException("could not unpack ${c.name}")
+            }
+            return out
+        }
     }
 
     fun deleteCapture(c: Capture) {

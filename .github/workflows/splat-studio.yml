@@ -45,7 +45,7 @@ jobs:
       - name: Android NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -73,6 +73,12 @@ jobs:
       - name: Unit tests of reading captures
         if: matrix.abi == 'x86_64'
         run: cargo test -p brush-serde --lib non_finite
+
+      - name: Lining up a made-up room
+        if: matrix.abi == 'x86_64'
+        run: |
+          g++ -O3 -std=c++17 -Wall -Wextra -Werror apps/splat-studio/app/src/main/cpp/align{,_test}.cpp -lpthread -o "$RUNNER_TEMP/align_test"
+          "$RUNNER_TEMP/align_test"
 
       - name: Unit tests
         working-directory: apps/splat-studio
